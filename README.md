@@ -1,222 +1,178 @@
-import java.util.*;
+#include <iostream>
+#include <vector>
+#include <algorithm>
+#include <string>
+using namespace std;
 
-public class Main {
+int N, Q;
+vector<int> mem;
 
-    static int R, C, D, M;
-    static char[][] grid;
+int st[201], sz[201];
+bool active[201], used[201];
 
-    static int start, target;
-    static int[] pow5;
+string output;
 
-    // Directions: Up, Down, Left, Right
-    static int[] dr = {-1, 1, 0, 0};
-    static int[] dc = {0, 0, -1, 1};
+// Allocate new process using First Fit
+void allocateNew(int id, int req) {
+    for (int i = 0; i < N; ) {
+        if (mem[i] != 0) {
+            ++i;
+            continue;
+        }
 
-    static class State {
-        int player, echo;
-        int gates;
-        int history;
-        int phase;
-        int moves;
+        int j = i;
+        while (j < N && mem[j] == 0)
+            ++j;
 
-        State(int player, int echo, int gates, int history,
-             int phase, int moves) {
-            this.player = player;
-            this.echo = echo;
-            this.gates = gates;
-            this.history = history;
-            this.phase = phase;
-            this.moves = moves;
+        if (j - i >= req) {
+            for (int k = i; k < i + req; ++k)
+                mem[k] = id;
+
+            st[id] = i;
+            sz[id] = req;
+            active[id] = true;
+            used[id] = true;
+            return;
+        }
+
+        i = j;
+    }
+}
+
+void allocate(int id, int req) {
+    if (active[id]) {
+        int end = st[id] + sz[id];
+
+        if (end + req > N)
+            return;
+
+        for (int i = end; i < end + req; ++i)
+            if (mem[i] != 0)
+                return;
+
+        for (int i = end; i < end + req; ++i)
+            mem[i] = id;
+
+        sz[id] += req;
+    } else {
+        if (used[id])
+            return;
+
+        allocateNew(id, req);
+    }
+}
+
+void freeMemory(int id, int req) {
+    if (!active[id] || req > sz[id])
+        return;
+
+    int newSize = sz[id] - req;
+
+    for (int i = st[id] + newSize;
+         i < st[id] + sz[id]; ++i) {
+        mem[i] = 0;
+    }
+
+    sz[id] = newSize;
+
+    if (newSize == 0) {
+        active[id] = false;
+        st[id] = -1;
+    }
+}
+
+void compactMemory() {
+    vector<pair<int, int>> order;
+
+    for (int id = 1; id <= 200; ++id)
+        if (active[id])
+            order.push_back({st[id], id});
+
+    sort(order.begin(), order.end());
+
+    vector<int> temp(N, 0);
+    int pos = 0;
+
+    for (auto &p : order) {
+        int id = p.second;
+
+        st[id] = pos;
+
+        for (int j = 0; j < sz[id]; ++j)
+            temp[pos++] = id;
+    }
+
+    mem.swap(temp);
+}
+
+void report() {
+    int totalFree = 0;
+    int largest = 0;
+    int blocks = 0;
+
+    for (int i = 0; i < N; ) {
+        if (mem[i] != 0) {
+            ++i;
+            continue;
+        }
+
+        int j = i;
+
+        while (j < N && mem[j] == 0)
+            ++j;
+
+        int len = j - i;
+
+        totalFree += len;
+        largest = max(largest, len);
+        ++blocks;
+
+        i = j;
+    }
+
+    if (!output.empty())
+        output += '\n';
+
+    output += to_string(totalFree) + " " +
+              to_string(largest) + " " +
+              to_string(blocks);
+}
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    cin >> N >> Q;
+
+    mem.assign(N, 0);
+
+    fill(st, st + 201, -1);
+    fill(sz, sz + 201, 0);
+    fill(active, active + 201, false);
+    fill(used, used + 201, false);
+
+    while (Q--) {
+        string op;
+        cin >> op;
+
+        if (op == "ALLOCATE") {
+            int id, req;
+            cin >> id >> req;
+            allocate(id, req);
+        }
+        else if (op == "FREE") {
+            int id, req;
+            cin >> id >> req;
+            freeMemory(id, req);
+        }
+        else if (op == "COMPACT") {
+            compactMemory();
+        }
+        else if (op == "REPORT") {
+            report();
         }
     }
 
-    static boolean trapActive(int phase) {
-        // Turns 1-2 inactive, 3-5 active, 6-8 inactive...
-        return phase == 2 || phase == 3 || phase == 4;
-    }
-
-    static int switchBit(char ch) {
-        if (ch == 'a') return 1;
-        if (ch == 'b') return 2;
-        if (ch == 'c') return 4;
-        return 0;
-    }
-
-    static int gateBit(char ch) {
-        if (ch == 'A') return 1;
-        if (ch == 'B') return 2;
-        if (ch == 'C') return 4;
-        return 0;
-    }
-
-    static boolean isValidCell(int pos, int gates, boolean activeTrap) {
-        char ch = grid[pos / C][pos % C];
-
-        if (ch == '#') return false;
-
-        int bit = gateBit(ch);
-
-        // Gate is closed if its corresponding bit is OFF.
-        if (bit != 0 && (gates & bit) == 0)
-            return false;
-
-        if (ch == '!' && activeTrap)
-            return false;
-
-        return true;
-    }
-
-    static int toggleSwitch(int pos, int gates) {
-        char ch = grid[pos / C][pos % C];
-        return gates ^ switchBit(ch);
-    }
-
-    static String getKey(State s) {
-        return s.player + "," + s.echo + "," +
-               s.gates + "," + s.history + "," + s.phase;
-    }
-
-    static int bfs() {
-
-        Queue<State> q = new ArrayDeque<>();
-        HashSet<String> visited = new HashSet<>();
-
-        // History initialized with D sentinel values (4).
-        int initialHistory = 0;
-
-        for (int i = 0; i < D; i++)
-            initialHistory = initialHistory * 5 + 4;
-
-        State initial = new State(
-                start, start, 0,
-                initialHistory, 0, 0
-        );
-
-        q.offer(initial);
-        visited.add(getKey(initial));
-
-        while (!q.isEmpty()) {
-
-            State cur = q.poll();
-
-            if (cur.moves == M)
-                continue;
-
-            int nextPhase = (cur.phase + 1) % 6;
-
-            // Turn numbering starts from 1.
-            boolean activeTrap = trapActive(nextPhase);
-
-            for (int dir = 0; dir < 4; dir++) {
-
-                int nr = cur.player / C + dr[dir];
-                int nc = cur.player % C + dc[dir];
-
-                // Player moves one cell.
-                if (nr < 0 || nr >= R || nc < 0 || nc >= C)
-                    continue;
-
-                int newPlayer = nr * C + nc;
-
-                // Player cannot enter wall, closed gate or active trap.
-                if (!isValidCell(newPlayer, cur.gates, activeTrap))
-                    continue;
-
-                // Player cannot enter echo's current position.
-                if (newPlayer == cur.echo)
-                    continue;
-
-                int newGates = toggleSwitch(newPlayer, cur.gates);
-
-                // Extract oldest movement from history.
-                int oldest = cur.history / pow5[D - 1];
-
-                // Shift history and add current movement.
-                int newHistory =
-                        (cur.history % pow5[D - 1]) * 5 + dir;
-
-                int newEcho = cur.echo;
-
-                // Echo moves only after D moves have been recorded.
-                if (oldest != 4) {
-
-                    int er = cur.echo / C + dr[oldest];
-                    int ec = cur.echo % C + dc[oldest];
-
-                    if (er < 0 || er >= R || ec < 0 || ec >= C)
-                        continue;
-
-                    int candidateEcho = er * C + ec;
-
-                    // Echo cannot enter player position.
-                    if (candidateEcho == newPlayer)
-                        continue;
-
-                    // Echo movement is checked after player's switch toggles.
-                    if (!isValidCell(candidateEcho, newGates, activeTrap))
-                        continue;
-
-                    newEcho = candidateEcho;
-
-                    // Echo also activates switches.
-                    newGates = toggleSwitch(newEcho, newGates);
-                }
-
-                // Reaching target after a valid turn.
-                if (newPlayer == target)
-                    return cur.moves + 1;
-
-                State next = new State(
-                        newPlayer,
-                        newEcho,
-                        newGates,
-                        newHistory,
-                        nextPhase,
-                        cur.moves + 1
-                );
-
-                String key = getKey(next);
-
-                if (visited.add(key)) {
-                    q.offer(next);
-                }
-            }
-        }
-
-        return -1;
-    }
-
-    public static void main(String[] args) {
-
-        Scanner sc = new Scanner(System.in);
-
-        R = sc.nextInt();
-        C = sc.nextInt();
-        D = sc.nextInt();
-        M = sc.nextInt();
-
-        grid = new char[R][C];
-
-        for (int i = 0; i < R; i++) {
-            for (int j = 0; j < C; j++) {
-                grid[i][j] = sc.next().charAt(0);
-
-                if (grid[i][j] == 'S')
-                    start = i * C + j;
-
-                if (grid[i][j] == 'T')
-                    target = i * C + j;
-            }
-        }
-
-        pow5 = new int[D + 1];
-        pow5[0] = 1;
-
-        for (int i = 1; i <= D; i++)
-            pow5[i] = pow5[i - 1] * 5;
-
-        System.out.println(bfs());
-
-        sc.close();
-    }
+    cout << output;
+    return 0;
 }
